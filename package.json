@@ -6,7 +6,7 @@
     "prestart": "node scripts/db-restore.js",
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node scripts/check-inserts.js"
+    "test": "node scripts/check-inserts.js && node scripts/check-doublebay.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.36.3",

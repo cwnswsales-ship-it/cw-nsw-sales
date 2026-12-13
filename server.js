@@ -2487,6 +2487,9 @@ app.post('/api/listings/:id/dismiss', requireAuth, (req, res) => {
 
 // SPA fallback — MUST pass /api requests through to routes registered below
 // (previously it swallowed them: no response, no next() → requests hung forever)
+// Double Bay commercial core map (doublebay/). Licensed data: auth on every route.
+require('./doublebay/routes')(app, { db, requireAuth, backupDb });
+
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api')) return next();
   res.sendFile(path.join(__dirname, 'public', 'index.html'));

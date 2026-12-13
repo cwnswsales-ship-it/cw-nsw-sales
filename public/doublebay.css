@@ -1,0 +1,48 @@
+/* Double Bay commercial core tab. Uses the app's tokens (index.html :root). */
+#section-doublebay .db-tabs{display:flex;gap:2px;padding:0 28px;background:var(--card);border-bottom:1px solid var(--border)}
+#section-doublebay .db-tab{padding:10px 14px;font-size:12.5px;font-weight:600;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;background:none;border-top:none;border-left:none;border-right:none;font-family:inherit}
+#section-doublebay .db-tab.active{color:var(--navy-900);border-bottom-color:var(--navy-900)}
+#section-doublebay .db-tab .db-count{display:inline-block;min-width:18px;padding:0 5px;margin-left:5px;border-radius:9px;background:var(--navy-100);color:var(--navy-900);font-size:10.5px;text-align:center}
+#section-doublebay .db-pane{padding:18px 28px}
+#section-doublebay .db-note{font-size:12px;color:var(--muted);margin:0 0 12px}
+#section-doublebay .db-warn{background:#fff7e6;border:1px solid #f5c26b;color:#7a4b00;border-radius:6px;padding:9px 12px;font-size:12px;margin:12px 28px 0}
+
+/* Upload drop zone */
+.db-drop{border:1.5px dashed var(--navy-300);border-radius:8px;padding:18px;text-align:center;color:var(--muted);font-size:12.5px;background:var(--navy-50);margin-bottom:16px;transition:.15s}
+.db-drop.hot{border-color:var(--navy-900);background:var(--navy-100);color:var(--navy-900)}
+.db-drop strong{color:var(--text)}
+.db-results{margin:0 0 16px;font-size:12.5px}
+.db-results .db-res{padding:8px 12px;border:1px solid var(--border);border-radius:6px;margin-bottom:6px;background:var(--card)}
+.db-results .db-res.failed{border-color:var(--accent)}
+.db-results .db-res .db-res-head{font-weight:600}
+.db-results .db-res .db-res-body{color:var(--muted);margin-top:3px}
+
+/* Tables */
+#section-doublebay table td,#section-doublebay table th{vertical-align:top}
+#section-doublebay td.num,#section-doublebay th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.db-pill{display:inline-block;padding:1px 7px;border-radius:9px;font-size:10.5px;font-weight:600;white-space:nowrap;background:var(--ink-100);color:var(--ink-700)}
+.db-pill.k-conflict{background:#fdecc8;color:#7a4b00}
+.db-pill.k-newer_sale{background:#dbeafe;color:#1e40af}
+.db-pill.k-unmatched{background:var(--navy-100);color:var(--navy-900)}
+.db-pill.ok{background:#d1fae5;color:#065f46}
+.db-pill.failed{background:#fde2e2;color:#991b1b}
+.db-pill.long{background:var(--navy-900);color:#fff}
+.db-muted{color:var(--muted)}
+.db-small{font-size:11.5px}
+.db-src{font-size:10.5px;color:var(--muted);white-space:nowrap}
+
+/* Review */
+.db-review-item{border:1px solid var(--border);border-radius:6px;background:var(--card);padding:10px 12px;margin-bottom:8px;display:flex;gap:10px;align-items:flex-start}
+.db-review-item .db-ri-body{flex:1;min-width:0}
+.db-review-item .db-ri-msg{font-size:12.5px;color:var(--text)}
+.db-review-item .db-ri-vals{font-size:11.5px;color:var(--muted);margin-top:4px;word-break:break-word}
+.db-review-item .db-ri-actions{display:flex;gap:6px;flex-shrink:0;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.db-review-item input[type=text]{width:220px;padding:5px 8px;border:1px solid var(--border);border-radius:5px;font-size:12px;font-family:inherit}
+.db-toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+
+@media (max-width:768px){
+  #section-doublebay .db-tabs,#section-doublebay .db-pane{padding-left:14px;padding-right:14px}
+  .db-review-item{flex-direction:column}
+  .db-review-item .db-ri-actions{justify-content:flex-start}
+  .db-review-item input[type=text]{width:100%}
+}

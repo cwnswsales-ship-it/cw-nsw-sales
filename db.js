@@ -348,7 +348,9 @@ db.exec(`
     is_partial INTEGER DEFAULT 0,      -- share / interest transfers: never "last sale"
     is_strata_lot INTEGER DEFAULT 0,
     off_market INTEGER DEFAULT 0,
-    source TEXT NOT NULL,              -- 'CityScope' | 'RP Data' | 'Manual'
+    source TEXT NOT NULL,              -- 'CityScope' | 'RP Data' | 'RCA' | 'Manual'
+    source_ref TEXT,                   -- e.g. RCA deal id
+    corroborated_by TEXT,              -- other sources that report the same sale
     source_text TEXT,                  -- the sentence / row it was parsed from
     import_id INTEGER,
     entered_by TEXT,
@@ -385,6 +387,15 @@ db.exec(`
     updated_at TEXT DEFAULT (datetime('now'))
   );
   CREATE INDEX IF NOT EXISTS idx_dbay_das_building ON dbay_das (building_id);
+
+  -- A DA can cover several sites (CityScope lists the same DA number against
+  -- each address it affects).
+  CREATE TABLE IF NOT EXISTS dbay_da_sites (
+    da_id INTEGER NOT NULL REFERENCES dbay_das(id) ON DELETE CASCADE,
+    building_id INTEGER NOT NULL REFERENCES dbay_buildings(id) ON DELETE CASCADE,
+    source TEXT,
+    PRIMARY KEY (da_id, building_id)
+  );
 
   -- Every status a DA has been seen in, with the date it changed. Feeds the
   -- weekly digest ("DA status changes").
@@ -463,6 +474,8 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS dbay_review (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     import_id INTEGER,
+    review_key TEXT UNIQUE,            -- stops a re-import repeating the same item
+    source TEXT,
     kind TEXT NOT NULL,                -- unmatched | conflict | newer_sale | parse
     building_id INTEGER REFERENCES dbay_buildings(id) ON DELETE SET NULL,
     field TEXT,

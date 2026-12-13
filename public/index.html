@@ -12,6 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/doublebay.css">
 <style>
 :root{
   /* ── Cushman & Wakefield brand system ──────────────────────────────────
@@ -607,6 +608,11 @@ tbody tr.row-selected{background:#fff7ed!important;box-shadow:inset 2px 0 0 var(
           <span id="sb-bell-count">0</span>
         </span>
       </div>
+      <div class="nav-section" style="margin-top:6px">Mapping</div>
+      <div class="nav-item" data-section="doublebay" onclick="showSection('doublebay')">
+        <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M12 1.586l-4 4v12.828l4-4V1.586zM3.707 3.293A1 1 0 002 4v10a1 1 0 00.293.707L6 18.414V5.586L3.707 3.293zM17.707 5.293L14 1.586v12.828l2.293 2.293A1 1 0 0018 16V6a1 1 0 00-.293-.707z" clip-rule="evenodd"/></svg>
+        Double Bay
+      </div>
     </div>
     <div class="sidebar-footer">
       <button class="logout-btn" onclick="logout()">Sign Out</button>
@@ -1196,6 +1202,32 @@ tbody tr.row-selected{background:#fff7ed!important;box-shadow:inset 2px 0 0 var(
       </div>
     </section>
 
+    <section id="section-doublebay" class="hidden">
+      <div class="portfolio-stats-bar">
+        <div class="ss-item"><div class="ss-val" id="dbay-n-buildings">–</div><div class="ss-label">Buildings in the core</div></div>
+        <div class="ss-item"><div class="ss-val" id="dbay-n-sales">–</div><div class="ss-label">Sale events</div></div>
+        <div class="ss-item"><div class="ss-val" id="dbay-n-das">–</div><div class="ss-label">Development applications</div></div>
+        <div class="ss-item"><div class="ss-val" id="dbay-n-review">–</div><div class="ss-label">Open review items</div></div>
+      </div>
+      <div class="page-header">
+        <div>
+          <h1>Double Bay Commercial Core</h1>
+          <div class="sub" id="dbay-last-upload">Sales, ownership and development applications for every building in the core</div>
+        </div>
+        <div class="header-actions">
+          <input type="file" id="dbay-file" multiple accept=".xls,.xlsx,.htm,.html" class="hidden" onchange="dbayFilesChosen(this)">
+          <button class="btn btn-primary btn-sm" id="dbay-upload-btn" onclick="dbayPickFiles()" title="CityScope, RP Data or RCA exports. The source is detected from the file.">Upload exports</button>
+        </div>
+      </div>
+      <div class="db-warn hidden" id="dbay-stale"></div>
+      <div class="db-tabs">
+        <button class="db-tab active" data-tab="buildings" onclick="dbayTab('buildings')">Buildings</button>
+        <button class="db-tab" data-tab="review" onclick="dbayTab('review')">Review<span class="db-count" id="dbay-review-count">0</span></button>
+        <button class="db-tab" data-tab="imports" onclick="dbayTab('imports')">Imports</button>
+      </div>
+      <div class="db-pane" id="dbay-pane"></div>
+    </section>
+
     <section id="section-stonebridge" class="hidden">
       <!-- Stats bar -->
       <div class="portfolio-stats-bar" id="sb-stats-bar">
@@ -1520,6 +1552,7 @@ function showSection(name) {
   if (name === 'insights') loadCachedInsights();
   if (name === 'premium') { updatePortfolioCountdowns(); loadPortfolio(); loadBackupStatus(); }
   if (name === 'stonebridge') loadStonebridge();
+  if (name === 'doublebay') loadDoubleBay();
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -5950,6 +5983,7 @@ async function showStonebridgeHistory() {
 
 <script src="/vendor/chart.umd.js"></script>
 <script src="/vendor/xlsx.full.min.js"></script>
+<script src="/doublebay.js"></script>
 
 <!-- ── Floating selection bar ──────────────────────────────────────── -->
 <div id="floating-bar" class="floating-bar hidden">
