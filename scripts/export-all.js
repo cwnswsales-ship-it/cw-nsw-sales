@@ -16,6 +16,14 @@ const db   = require('../db.js');
 const TABLES = ['sales', 'tracking', 'portfolio_listings', 'discoveries',
                 'portfolio_scans', 'deletions', 'fixups_applied', 'scrape_log'];
 
+// Double Bay tables (dbay_*) hold licensed CityScope / RP Data content and
+// owner names. This repository is public and exports/ is committed, so they
+// must never be written here. Fail loudly if one is ever added to TABLES.
+const LICENSED = TABLES.filter(t => /^dbay_/i.test(t));
+if (LICENSED.length) {
+  throw new Error(`export-all: refusing to export licensed Double Bay tables: ${LICENSED.join(', ')}`);
+}
+
 function columnsOf(table) {
   try { return db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name); }
   catch (e) { return null; }
@@ -55,6 +63,7 @@ function importAll(inPath) {
   console.log(`Importing ${inPath} (exported ${payload.exported_at}, source: ${payload.source})`);
   let total = 0, skippedCols = new Set();
   for (const [table, { columns, rows }] of Object.entries(payload.tables)) {
+    if (/^dbay_/i.test(table)) { console.log(`  ${table}: licensed Double Bay table, not imported from a file`); continue; }
     const live = columnsOf(table);
     if (!live) { console.log(`  ${table}: table does not exist here — skipped`); continue; }
     // Only carry columns this schema still has; note the rest rather than failing.
