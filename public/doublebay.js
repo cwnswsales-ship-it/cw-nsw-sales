@@ -115,7 +115,7 @@
       return `RP Data: ${n(c.records_read)} records in the export, ${n(c.kept)} kept for the core, ${n(c.matched)} matched to a building, ${n(c.added)} new. ${n(c.review)} sent to Review (${n(c.unmatched_review)} unmatched, ${n(c.newer_sale_review)} sales newer than CityScope).`;
     }
     if (source === 'RCA') {
-      return `RCA: ${n(c.deals_read)} deal rows, ${n(c.matched)} matched to a building. ${n(c.sales_added)} new sales, ${n(c.sales_corroborated)} existing sales confirmed, ${n(c.positions_added)} buildings given a map position. ${n(c.review)} sent to Review.`;
+      return `RCA: ${n(c.deals_read)} deal rows, ${n(c.matched)} matched to a building. ${n(c.sales_added)} new sales, ${n(c.sales_corroborated)} existing sales confirmed, ${n(c.positions_added)} buildings given a map position. ${n(c.outside_core || 0)} deals outside the core left out. ${n(c.review)} sent to Review${c.pending_review ? ` (${n(c.pending_review)} pending sales)` : ''}.`;
     }
     return esc(JSON.stringify(c));
   }
@@ -172,7 +172,7 @@
   }
 
   // ── Review ────────────────────────────────────────────────────────────────
-  const KIND_LABEL = { conflict: 'Conflicting value', newer_sale: 'Newer sale in RP Data', unmatched: 'No matching building', parse: 'Could not read' };
+  const KIND_LABEL = { conflict: 'Conflicting value', newer_sale: 'Newer sale in RP Data', unmatched: 'No matching building', pending_sale: 'Pending sale', parse: 'Could not read' };
 
   window.dbayReviewKind = function (k) { DB.reviewKind = k; renderTab(); };
 
@@ -208,7 +208,7 @@
       </div>
       <div class="db-ri-actions">
         ${linkable ? `<input type="text" list="dbay-building-list" placeholder="Link to building…" id="dbay-link-${r.id}">` : ''}
-        ${r.kind !== 'unmatched' || linkable ? `<button class="btn btn-primary btn-sm" onclick="dbayResolve(${r.id},'accept')">${linkable ? 'Link' : 'Accept'}</button>` : ''}
+        ${r.kind !== 'unmatched' || linkable ? `<button class="btn btn-primary btn-sm" onclick="dbayResolve(${r.id},'accept')">${linkable ? 'Link' : r.kind === 'pending_sale' ? 'Noted' : 'Accept'}</button>` : ''}
         <button class="btn btn-secondary btn-sm" onclick="dbayResolve(${r.id},'dismiss')">Dismiss</button>
       </div>
     </div>`;

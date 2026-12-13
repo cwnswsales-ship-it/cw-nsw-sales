@@ -17,7 +17,9 @@ const find = re => (fs.existsSync(PRIVATE) ? fs.readdirSync(PRIVATE).find(f => r
 const files = {
   cityscope: find(/^\d+_\d+\.xls$/i),
   rp: find(/^propertyExport_.*\.xlsx$/i),
-  rca: find(/RCA_Transactions.*\.xls$/i),
+  // newest RCA export (later downloads get a _1, _2 ... suffix)
+  rca: fs.existsSync(PRIVATE) ? fs.readdirSync(PRIVATE).filter(f => /RCA_Transactions.*\.xls$/i.test(f))
+    .sort((a, b) => fs.statSync(path.join(PRIVATE, b)).mtimeMs - fs.statSync(path.join(PRIVATE, a)).mtimeMs)[0] : null,
 };
 if (!files.cityscope || !files.rp) {
   console.log('Double Bay acceptance test: sample exports not in private/, skipped');

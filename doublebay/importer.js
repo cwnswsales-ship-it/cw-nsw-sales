@@ -265,10 +265,28 @@ function importRpData(db, parsed, importId) {
 // ─── RCA ────────────────────────────────────────────────────────────────────
 function importRca(db, parsed, importId) {
   const c = { deals_read: parsed.deals.length, portfolio_summaries_skipped: 0, matched: 0, sales_added: 0,
-    sales_corroborated: 0, positions_added: 0, unmatched_review: 0, review: 0 };
+    sales_corroborated: 0, positions_added: 0, pending_review: 0, unmatched_review: 0, outside_core: 0, review: 0 };
   const buildings = loadBuildings(db);
   if (!buildings.length) throw new Error('Load a CityScope export first: RCA deals are matched against the Buildings register.');
   const planMap = P.buildPlanMap(buildings);
+  // An RCA "Near Double Bay" search reaches well beyond the core (Edgecliff,
+  // Rose Bay, Point Piper). An unmatched deal goes to Review only when it sits
+  // on a core street within the span of core street numbers (plus a margin);
+  // anything else is counted as outside the core and left out.
+  const span = new Map();
+  for (const b of buildings) {
+    if (!b.street || b.no_lo == null) continue;
+    const s = span.get(b.street) || { lo: Infinity, hi: -Infinity };
+    s.lo = Math.min(s.lo, b.no_lo); s.hi = Math.max(s.hi, b.no_hi || b.no_lo);
+    span.set(b.street, s);
+  }
+  const MARGIN = 6;
+  const inCore = d => {
+    const s = span.get(d.street);
+    if (!s) return false;
+    if (!d.no_lo) return true;                                  // core street, no number: let a person decide
+    return (d.no_hi || d.no_lo) >= s.lo - MARGIN && d.no_lo <= s.hi + MARGIN;
+  };
   const insS = db.prepare(`INSERT OR IGNORE INTO dbay_sales
     (building_id, dedupe_key, sale_date, date_precision, price, buyer, vendor, agent, sale_type, is_partial,
      source, source_ref, source_text, import_id, notes)
@@ -281,6 +299,19 @@ function importRca(db, parsed, importId) {
     const ref = `RCA deal ${d.deal_id} / property ${d.property_id}`;
     const note = [d.price_qualifier && `Price ${d.price_qualifier}`, d.prop_deal && d.prop_deal !== '1 of 1' && `Portfolio deal, property ${d.prop_deal}`,
       d.cap_rate && `Cap rate ${d.cap_rate}%`, d.comments].filter(Boolean).join('. ') || null;
+    if (d.status && /pending/i.test(d.status)) {
+      // Under contract, not settled: intelligence for Review, not a sale yet.
+      if (!m.building && !inCore(d)) { c.outside_core++; continue; }
+      const n = addReview(db, {
+        review_key: `rca-pending:${d.deal_id}:${d.property_id}`, source: 'RCA', import_id: importId, kind: 'pending_sale',
+        building_id: m.building ? m.building.id : null,
+        message: `RCA reports a pending sale (${d.status}): ${d.property_name || d.address}${d.date ? ` on ${d.date}` : ''}${d.price ? `, $${Math.round(d.price).toLocaleString('en-AU')}` : ''}${d.buyer ? `, buyer ${d.buyer}` : ''}. Not added to the sales history until it settles.`,
+        payload: d,
+      });
+      c.pending_review += n; c.review += n;
+      continue;
+    }
+    if (!m.building && !inCore(d)) { c.outside_core++; continue; }
     if (!m.building) {
       const n = addReview(db, {
         review_key: `rca-unmatched:${d.deal_id}:${d.property_id}`, source: 'RCA', import_id: importId, kind: 'unmatched',

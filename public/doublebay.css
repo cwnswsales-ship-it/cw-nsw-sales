@@ -23,6 +23,7 @@
 .db-pill{display:inline-block;padding:1px 7px;border-radius:9px;font-size:10.5px;font-weight:600;white-space:nowrap;background:var(--ink-100);color:var(--ink-700)}
 .db-pill.k-conflict{background:#fdecc8;color:#7a4b00}
 .db-pill.k-newer_sale{background:#dbeafe;color:#1e40af}
+.db-pill.k-pending_sale{background:#ede9fe;color:#5b21b6}
 .db-pill.k-unmatched{background:var(--navy-100);color:var(--navy-900)}
 .db-pill.ok{background:#d1fae5;color:#065f46}
 .db-pill.failed{background:#fde2e2;color:#991b1b}

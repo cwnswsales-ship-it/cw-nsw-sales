@@ -99,6 +99,8 @@ module.exports = function mountDoubleBay(app, { db, requireAuth, backupDb }) {
         VALUES (?, ?, ?, 'exact', ?, ?, ?, ?, ?, 'RP Data', ?, ?, ?)`).run(
         r.building_id, `RP:${p.record_key}`, p.sale_date, p.sale_price || null, p.vendors || null, p.agency || null,
         p.sale_type || null, /\//.test(p.address || '') ? 1 : 0, p.parcel || null, `${p.address} (${p.property_type || ''})`, r.import_id);
+    } else if (r.kind === 'pending_sale') {
+      // Acknowledged only: the sale is added when a later export shows it settled.
     } else if (r.kind === 'unmatched') {
       if (!buildingId) throw new Error('Choose the building this row belongs to');
       const b = db.prepare('SELECT id FROM dbay_buildings WHERE id=?').get(buildingId);

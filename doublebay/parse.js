@@ -411,9 +411,13 @@ function buildPlanMap(buildings) {
 // ─── RCA ────────────────────────────────────────────────────────────────────
 // Abbreviations RCA uses in Address ("New S Head Rd").
 function rcaStreet(s) {
-  return normStreet(String(s)
+  let st = normStreet(String(s)
+    .replace(/\s+(?:cnr|corner)\b.*$/i, '')            // "Bay St Cnr 1 South Ave" -> "Bay St"
     .replace(/\bNew S Head\b/i, 'New South Head')
     .replace(/\bS\b/g, 'South').replace(/\bN\b/g, 'North'));
+  st = st.replace(/\bAV$/, 'AVE').replace(/\bRD\.$/, 'RD');
+  if (st === 'NEW SOUTH HEAD') st = 'NEW SOUTH HEAD RD';
+  return st;
 }
 
 function excelSerialToIso(v) {
