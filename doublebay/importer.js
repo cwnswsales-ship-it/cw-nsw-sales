@@ -12,7 +12,6 @@
 // - Every sale, title, DA and RP record keeps its source and import id, and
 //   a re-import of the same file adds nothing (unique keys + INSERT OR IGNORE).
 
-const crypto = require('crypto');
 const P = require('./parse');
 
 const KEY_FIELDS = ['owner', 'tenure', 'zone', 'fsr', 'height_m', 'site_area'];
@@ -24,7 +23,7 @@ const same = (a, b) => {
   if (typeof a === 'number' || typeof b === 'number') return Math.abs(Number(a) - Number(b)) < 1e-6;
   return String(a).replace(/\s+/g, ' ').trim().toLowerCase() === String(b).replace(/\s+/g, ' ').trim().toLowerCase();
 };
-const sha = s => crypto.createHash('sha1').update(s).digest('hex').slice(0, 20);
+const sha = s => P.hash(s);
 const today = () => new Date().toISOString().slice(0, 10);
 const daysBetween = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000;
 

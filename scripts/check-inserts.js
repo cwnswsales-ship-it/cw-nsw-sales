@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 
 const FILES = ['server.js', 'db.js', 'scrapers/stonebridge.js',
-               'doublebay/importer.js', 'doublebay/routes.js'];
+               'doublebay/importer.js', 'doublebay/routes.js', 'doublebay/queries.js'];
 const root = path.join(__dirname, '..');
 
 let broken = 0, checked = 0, skipped = 0;

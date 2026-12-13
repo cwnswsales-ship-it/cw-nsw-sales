@@ -10,8 +10,33 @@
 // match) it is kept, because the acceptance counts were produced with it.
 // Nothing here touches the database.
 
-const path = require('path');
-const XLSX = require(path.join(__dirname, '..', 'public', 'vendor', 'xlsx.full.min.js'));
+// Runs in Node (server) and in the browser (standalone map app, bundled by
+// scripts/build-dbay-app.js). In the browser SheetJS is the global XLSX and
+// files arrive as Uint8Array rather than Buffer.
+let XLSX = (typeof globalThis !== 'undefined' && globalThis.XLSX) || null;
+if (!XLSX) XLSX = require(require('path').join(__dirname, '..', 'public', 'vendor', 'xlsx.full.min.js'));
+
+const isNodeBuffer = b => typeof Buffer !== 'undefined' && Buffer.isBuffer(b);
+function text(buf, n) {
+  const part = n ? buf.subarray(0, n) : buf;
+  return isNodeBuffer(part) ? part.toString('utf8') : new TextDecoder('utf-8').decode(part);
+}
+
+// Stable, dependency-free string hash (cyrb53, two seeds -> 26 hex chars).
+// Used for dedupe keys, so it must give the same answer in Node and browser.
+function hash(str) {
+  const h = seed => {
+    let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0');
+  };
+  return h(0) + h(7).slice(0, 12);
+}
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july',
   'august', 'september', 'october', 'november', 'december'];
@@ -45,10 +70,10 @@ function decodeEntities(s) {
 
 // ─── Source detection ───────────────────────────────────────────────────────
 function detectSource(buf, fileName = '') {
-  const head = buf.slice(0, 4096).toString('utf8');
+  const head = text(buf, 4096);
   if (/<table/i.test(head) || /<html/i.test(head)) {
-    const text = buf.toString('utf8');
-    if (/Street Address/i.test(text) && /Title Details/i.test(text) && /Sales History/i.test(text)) return 'CityScope';
+    const all = text(buf);
+    if (/Street Address/i.test(all) && /Title Details/i.test(all) && /Sales History/i.test(all)) return 'CityScope';
     return null;
   }
   const isZip = buf[0] === 0x50 && buf[1] === 0x4b;                         // xlsx
@@ -63,7 +88,7 @@ function detectSource(buf, fileName = '') {
 }
 
 function sheetRows(buf, maxRows) {
-  const opts = { type: 'buffer', cellDates: false };
+  const opts = { type: isNodeBuffer(buf) ? 'buffer' : 'array', cellDates: false };
   if (maxRows) opts.sheetRows = maxRows;
   const wb = XLSX.read(buf, opts);
   const ws = wb.Sheets[wb.SheetNames[0]];
@@ -209,7 +234,7 @@ function ownerType(owner) {
 
 // ─── CityScope ──────────────────────────────────────────────────────────────
 function parseCityScopeTable(buf) {
-  const html = buf.toString('utf8');
+  const html = text(buf);
   const rows = [];
   for (const tr of html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
     const cells = [...tr[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(c =>
@@ -484,5 +509,5 @@ module.exports = {
   detectSource, parseCityScope, parseRpData, parseRca, rpIsCommercial,
   matchToBuilding, matchByOverlap, buildPlanMap, addrParts, normStreet, addressKey, ownerType,
   salesFromText, dasFromText, zoning, plan, parseDate, money, monthYearToIso,
-  yearsSince, holdBand, ZONE_MAP,
+  yearsSince, holdBand, ZONE_MAP, hash,
 };
