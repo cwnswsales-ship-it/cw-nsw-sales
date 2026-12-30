@@ -590,6 +590,14 @@ tbody tr.row-selected{background:#fff7ed!important;box-shadow:inset 2px 0 0 var(
         <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.38z" clip-rule="evenodd"/></svg>
         Brains Trust
       </div>
+      <div class="nav-item" data-section="analyst" onclick="showSection('analyst')">
+        <svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clip-rule="evenodd"/></svg>
+        Analyst
+        <span class="nav-bell hidden" id="al-bell" title="Results waiting for you to confirm">
+          <svg viewBox="0 0 20 20" fill="currentColor"><path d="M10 2a5 5 0 00-5 5v3.2l-1.3 2.2A.8.8 0 004.4 14h11.2a.8.8 0 00.7-1.6L15 10.2V7a5 5 0 00-5-5zM8 16a2 2 0 004 0H8z"/></svg>
+          <span id="al-bell-count">0</span>
+        </span>
+      </div>
       <div class="nav-item" data-section="insights" onclick="showSection('insights')">
         <svg viewBox="0 0 20 20" fill="currentColor"><path d="M10 2a6 6 0 00-6 6c0 1.887.87 3.568 2.23 4.668.27.218.42.55.42.898V14a1 1 0 001 1h4.7a1 1 0 001-1v-.434c0-.347.15-.68.42-.898A5.99 5.99 0 0016 8a6 6 0 00-6-6zM8.65 16a.5.5 0 000 1h2.7a.5.5 0 000-1h-2.7zM9 18.5a.5.5 0 01.5-.5h1a.5.5 0 010 1h-1a.5.5 0 01-.5-.5z"/></svg>
         Deal Intel
@@ -1267,6 +1275,67 @@ tbody tr.row-selected{background:#fff7ed!important;box-shadow:inset 2px 0 0 var(
       </div>
     </section>
 
+    <section id="section-analyst" class="hidden">
+      <div class="portfolio-stats-bar" id="an-stats-bar">
+        <div class="ss-item"><div class="ss-val orange" id="al-confirm">–</div><div class="ss-label">Results to Confirm</div></div>
+        <div class="ss-item"><div class="ss-val" id="al-review">–</div><div class="ss-label">Listings to Review</div></div>
+        <div class="ss-item"><div class="ss-val" id="al-noresult" style="color:var(--info)">–</div><div class="ss-label">Closed, No Result</div></div>
+        <div class="ss-item"><div class="ss-val" id="al-verified" style="color:var(--success)">–</div><div class="ss-label">Verified Sales</div></div>
+      </div>
+      <div class="page-header">
+        <div>
+          <h1>Analyst</h1>
+          <div class="sub" id="al-sub">Finds new listings, watches them, and chases the result when they close</div>
+        </div>
+        <div class="header-actions">
+          <span id="al-status" style="font-size:11px;color:var(--muted);display:flex;align-items:center;gap:5px"></span>
+          <button class="btn btn-secondary btn-sm" id="al-discover-btn" onclick="runAnalyst('discover')" title="Search now for new listings">⟳ Find Listings</button>
+          <button class="btn btn-primary btn-sm" id="al-chase-btn" onclick="runAnalyst('chase')" title="Look now for results on campaigns that have closed">⟳ Chase Results</button>
+        </div>
+      </div>
+      <div class="sb-alert hidden" id="al-setup">
+        <div style="flex:1">
+          <div class="sb-alert-title">The analyst cannot run yet</div>
+          <div class="sb-alert-sub" id="al-setup-sub"></div>
+        </div>
+      </div>
+
+      <div class="dash-panel" style="margin-bottom:14px">
+        <div class="dash-panel-header">Results to confirm<span class="chart-n" id="al-confirm-n"></span></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Property</th><th>Reported Price</th><th>Date</th><th>Source</th><th>Found</th><th></th></tr></thead>
+          <tbody id="al-confirm-body"></tbody>
+        </table></div>
+      </div>
+
+      <div class="dash-panel" style="margin-bottom:14px">
+        <div class="dash-panel-header">Closed with no result — these need a phone call<span class="chart-n" id="al-noresult-n"></span></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Property</th><th>Asset Class</th><th>Guide</th><th>Agency</th><th>Closed</th><th>Looked</th><th></th></tr></thead>
+          <tbody id="al-noresult-body"></tbody>
+        </table></div>
+      </div>
+
+      <div class="dash-panel" style="margin-bottom:14px">
+        <div class="dash-panel-header">Found, but needs your eye before watching<span class="chart-n" id="al-review-n"></span></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Property</th><th>Asset Class</th><th>Guide</th><th>Why it was held back</th><th></th></tr></thead>
+          <tbody id="al-review-body"></tbody>
+        </table></div>
+      </div>
+
+      <div class="dash-panel">
+        <div class="dash-panel-header">What the analyst has been doing</div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>When</th><th>Job</th><th>Trigger</th><th>Result</th><th>Detail</th></tr></thead>
+          <tbody id="al-runs-body"></tbody>
+        </table></div>
+        <div style="padding:10px 14px;font-size:11.5px;color:var(--muted);border-top:1px solid rgb(221 224 228 / .8)">
+          <b>Watching:</b> <span id="al-scope"></span>
+        </div>
+      </div>
+    </section>
+
 
   </div><!-- /main-content -->
 </div><!-- /app -->
@@ -1298,7 +1367,7 @@ tbody tr.row-selected{background:#fff7ed!important;box-shadow:inset 2px 0 0 var(
 const S = {
   token: localStorage.getItem('auth_token'),
   salesData: [], trackingData: [], assetFiltersMerged: false,
-  stonebridgeData: [], sbStatus: null, anSuburbs: new Set(),
+  stonebridgeData: [], sbStatus: null, anSuburbs: new Set(), analyst: null,
   salesSort: { col: 'created_at', dir: 'desc' },
   trackingSort: { col: 'created_at', dir: 'desc' },
   sfYears: new Set(), tfYears: new Set(),
@@ -1478,6 +1547,7 @@ async function initApp() {
   step('assets',   () => populateAssetFilters());
   step('suburbs',  () => loadSuburbCatalogue());
   step('sb-bell',  () => loadStonebridgeStatus());
+  step('analyst',  () => loadAnalyst());
 }
 
 window.addEventListener('load', async () => {
@@ -1518,6 +1588,7 @@ function showSection(name) {
   if (name === 'agents') loadAgentAnalytics();
   if (name === 'brains') { /* loads on demand */ }
   if (name === 'insights') loadCachedInsights();
+  if (name === 'analyst') loadAnalyst();
   if (name === 'premium') { updatePortfolioCountdowns(); loadPortfolio(); loadBackupStatus(); }
   if (name === 'stonebridge') loadStonebridge();
 }
@@ -5944,6 +6015,163 @@ async function showStonebridgeHistory() {
       <thead><tr><th>When</th><th>Trigger</th><th>Result</th><th>Found</th><th>New</th><th>Detail</th></tr></thead>
       <tbody>${rows || '<tr><td colspan="6" style="padding:20px;text-align:center;color:var(--muted)">No scans yet</td></tr>'}</tbody>
     </table></div>`, closeModal, 'Close');
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+// ANALYST — the automated discover → watch → chase → confirm loop
+// Nothing it finds is treated as true. A result it finds is REPORTED;
+// it becomes evidence only when a person confirms it here.
+// ═══════════════════════════════════════════════════════════════
+async function loadAnalyst() {
+  const d = await GET('/analyst/inbox');
+  if (!d) return;
+  S.analyst = d;
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  set('al-confirm', d.toConfirm.length || '–');
+  set('al-review', d.toReview.length || '–');
+  set('al-noresult', d.noResult.length || '–');
+  set('al-verified', d.verifiedCount || '–');
+
+  // The bell is for results waiting on a decision, nothing else.
+  const bell = document.getElementById('al-bell');
+  if (bell) {
+    bell.classList.toggle('hidden', !d.toConfirm.length);
+    set('al-bell-count', d.toConfirm.length);
+  }
+
+  const setup = document.getElementById('al-setup');
+  if (setup) {
+    setup.classList.toggle('hidden', !!d.serperConfigured);
+    set('al-setup-sub', 'Add SERPER_API_KEY in Railway (serper.dev gives 2,500 searches a month free). Until then nothing is searched — the queues below stay as they are.');
+  }
+
+  renderAnalystConfirm(d.toConfirm);
+  renderAnalystNoResult(d.noResult);
+  renderAnalystReview(d.toReview);
+  renderAnalystRuns(d.runs);
+
+  const w = d.watchScope || {};
+  set('al-scope', `${(w.regions || []).length} regions · ${(w.assetClasses || []).length} asset classes · $${((w.minPrice || 0) / 1e6).toFixed(1)}m and up`);
+  const last = d.runs && d.runs[0];
+  set('al-status', last ? `Last run ${fmtScanTime(last.started_at)} · ${last.job} · ${last.status}` : 'Not run yet');
+}
+
+const emptyRow = (cols, msg) =>
+  `<tr><td colspan="${cols}" style="padding:22px;text-align:center;color:var(--muted);font-size:12px">${msg}</td></tr>`;
+
+function renderAnalystConfirm(rows) {
+  const tb = document.getElementById('al-confirm-body');
+  setChartCount('al-confirm-n', rows.length, 'result');
+  tb.innerHTML = rows.length ? rows.map(r => `
+    <tr>
+      <td class="td-addr">${esc(r.address || '–')}<small>${esc(r.suburb || '')}</small></td>
+      <td class="td-mono" style="font-weight:700">$${fmt(r.sale_price || 0)}</td>
+      <td class="td-mono">${fmtDate(r.exchange_date) || '–'}</td>
+      <td style="font-size:11px;max-width:280px">${r.result_source
+        ? (/^https?:/.test(r.result_source)
+            ? `<a href="${esc(r.result_source.split(' — ')[0])}" target="_blank" rel="noopener">${esc(r.result_source.slice(0, 70))}</a>`
+            : esc(r.result_source.slice(0, 90)))
+        : '<span style="color:var(--muted)">source not recorded</span>'}</td>
+      <td style="white-space:nowrap;font-size:11px;color:var(--muted)">${fmtScanTime(r.result_found_at)}</td>
+      <td class="td-actions">
+        <button class="btn btn-success btn-sm" onclick="confirmResult('${r.id}')" title="Confirm this figure — it becomes verified evidence">✓ Confirm</button>
+        <button class="btn btn-secondary btn-sm" onclick="rejectResult('${r.id}')" title="Wrong property or wrong figure — discard it and stop chasing">✕ Reject</button>
+      </td>
+    </tr>`).join('') : emptyRow(6, 'Nothing waiting. Results the analyst finds appear here for you to confirm before they count.');
+}
+
+function renderAnalystNoResult(rows) {
+  const tb = document.getElementById('al-noresult-body');
+  setChartCount('al-noresult-n', rows.length, 'campaign');
+  tb.innerHTML = rows.length ? rows.map(r => `
+    <tr>
+      <td class="td-addr">${esc(r.address || '–')}<small>${esc(r.suburb || '')}</small></td>
+      <td>${assetBadge(r.asset_class)}</td>
+      <td class="td-mono">${r.price_guide ? '$' + fmt(r.price_guide) : '–'}</td>
+      <td style="font-size:12px">${esc(r.firm1 || '–')}</td>
+      <td class="td-mono" style="white-space:nowrap">${fmtDate(r.campaign_close_date)}
+        <small style="display:block;color:var(--accent);font-size:10.5px">${r.days_since_close}d ago</small></td>
+      <td class="td-mono" style="font-size:11px;color:var(--muted)">${r.chase_attempts || 0}× looked</td>
+      <td class="td-actions">
+        <button class="btn btn-secondary btn-sm btn-icon" onclick="openEditTracking('${r.id}')" title="Open the campaign to record what you find out">✏️</button>
+      </td>
+    </tr>`).join('') : emptyRow(7, 'No closed campaigns are missing a result.');
+}
+
+function renderAnalystReview(rows) {
+  const tb = document.getElementById('al-review-body');
+  setChartCount('al-review-n', rows.length, 'listing');
+  tb.innerHTML = rows.length ? rows.map(r => `
+    <tr>
+      <td class="td-addr">${esc(r.address || r.suburb || '–')}<small>${esc(r.suburb || '')}</small></td>
+      <td>${assetBadge(r.asset_class)}</td>
+      <td class="td-mono">${esc(r.price_guide || '–')}</td>
+      <td style="font-size:12px;color:var(--muted)">${esc(r.triage_reason || '')}</td>
+      <td class="td-actions">
+        ${r.source_url ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm btn-icon" title="Open the listing">🔗</a>` : ''}
+        <button class="btn btn-primary btn-sm" onclick="approveDiscovery('${r.id}')" title="Track this in Campaigns">→ Track</button>
+        <button class="btn btn-secondary btn-sm btn-icon" onclick="dismissDiscovery('${r.id}')" title="Not relevant">✕</button>
+      </td>
+    </tr>`).join('') : emptyRow(5, 'Nothing held back for review.');
+}
+
+function renderAnalystRuns(runs) {
+  const tb = document.getElementById('al-runs-body');
+  tb.innerHTML = (runs && runs.length) ? runs.map(r => {
+    const bits = [];
+    if (r.found) bits.push(`${r.found} found`);
+    if (r.watched) bits.push(`${r.watched} watched`);
+    if (r.queued) bits.push(`${r.queued} queued`);
+    if (r.dismissed) bits.push(`${r.dismissed} out of scope`);
+    if (r.results_found) bits.push(`${r.results_found} results`);
+    return `<tr>
+      <td style="white-space:nowrap;font-size:11.5px">${fmtScanTime(r.started_at)}</td>
+      <td style="font-size:12px">${r.job === 'discover' ? 'Find listings' : 'Chase results'}</td>
+      <td style="font-size:11.5px;color:var(--muted)">${esc(r.trigger || '')}</td>
+      <td style="font-weight:700;color:${r.status === 'ok' ? 'var(--success)' : 'var(--accent)'}">${esc(r.status)}</td>
+      <td style="font-size:11.5px;color:var(--muted)">${esc(r.error || bits.join(' · ') || r.detail || '')}</td>
+    </tr>`;
+  }).join('') : emptyRow(5, 'No runs yet.');
+}
+
+async function runAnalyst(job) {
+  const btn = document.getElementById(job === 'discover' ? 'al-discover-btn' : 'al-chase-btn');
+  const label = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = job === 'discover' ? 'Searching…' : 'Chasing…'; }
+  const r = await POST('/analyst/' + job, {});
+  if (btn) { btn.disabled = false; btn.textContent = label; }
+  if (!r || r.ok === false) { showToast('⚠ ' + ((r && r.error) || 'Run failed'), true); loadAnalyst(); return; }
+  showToast(job === 'discover'
+    ? `${r.watched} watched · ${r.queued} to review · ${r.dismissed} out of scope`
+    : `${r.checked} campaigns checked · ${r.results_found} result${r.results_found === 1 ? '' : 's'} found`);
+  loadAnalyst();
+}
+
+async function confirmResult(id) {
+  const r = (S.analyst && S.analyst.toConfirm || []).find(x => x.id === id);
+  if (!r) return;
+  if (!confirm(`Confirm ${r.address} sold for $${fmt(r.sale_price || 0)}?\n\nThis marks the figure verified and it will be used as evidence.`)) return;
+  await POST('/analyst/confirm/' + id, {});
+  showToast('Confirmed — now verified');
+  loadAnalyst();
+}
+
+async function rejectResult(id) {
+  if (!confirm('Reject this result?\n\nThe figure is discarded, the campaign goes back to active, and the analyst stops chasing this one.')) return;
+  await POST('/analyst/reject/' + id, {});
+  showToast('Rejected — chasing stopped for this campaign');
+  loadAnalyst();
+}
+
+async function approveDiscovery(id) {
+  await POST('/listings/' + id + '/track', {});
+  showToast('Now tracked in Campaigns');
+  loadAnalyst();
+}
+async function dismissDiscovery(id) {
+  await POST('/listings/' + id + '/dismiss', {});
+  loadAnalyst();
 }
 
 </script>

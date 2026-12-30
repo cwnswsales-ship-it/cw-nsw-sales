@@ -181,6 +181,45 @@ try { db.exec('ALTER TABLE sales ADD COLUMN constraint2 TEXT'); } catch(e) {}
 try { db.exec('ALTER TABLE sales ADD COLUMN zoning2 TEXT'); } catch(e) {}
 try { db.exec('ALTER TABLE sales ADD COLUMN zoning_other TEXT'); } catch(e) {}
 
+// ── Verification: how a figure got here and whether a human has confirmed it ──
+// Unverified  nothing found yet
+// Reported    an agent found a result and recorded where from — NOT yet trusted
+// Verified    a person confirmed it; only this state is evidence-grade
+for (const t of ['sales', 'tracking']) {
+  try { db.exec(`ALTER TABLE ${t} ADD COLUMN verification TEXT DEFAULT 'Unverified'`); } catch(e) {}
+  try { db.exec(`ALTER TABLE ${t} ADD COLUMN result_source TEXT`); } catch(e) {}
+  try { db.exec(`ALTER TABLE ${t} ADD COLUMN result_found_at TEXT`); } catch(e) {}
+  try { db.exec(`ALTER TABLE ${t} ADD COLUMN verified_at TEXT`); } catch(e) {}
+  // When the result chaser last looked, and how many times it has come back empty.
+  try { db.exec(`ALTER TABLE ${t} ADD COLUMN last_chased_at TEXT`); } catch(e) {}
+  try { db.exec(`ALTER TABLE ${t} ADD COLUMN chase_attempts INTEGER DEFAULT 0`); } catch(e) {}
+}
+
+// Triage on discovered listings: why a listing was watched, queued or dropped.
+try { db.exec("ALTER TABLE discoveries ADD COLUMN triage TEXT"); } catch(e) {}
+try { db.exec("ALTER TABLE discoveries ADD COLUMN triage_reason TEXT"); } catch(e) {}
+try { db.exec("ALTER TABLE discoveries ADD COLUMN price_guide_num REAL"); } catch(e) {}
+
+// One row per automated run, so the pipeline can be audited rather than trusted.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS agent_runs (
+    id TEXT PRIMARY KEY,
+    job TEXT NOT NULL,
+    status TEXT NOT NULL,
+    trigger TEXT,
+    found INTEGER DEFAULT 0,
+    watched INTEGER DEFAULT 0,
+    queued INTEGER DEFAULT 0,
+    dismissed INTEGER DEFAULT 0,
+    results_found INTEGER DEFAULT 0,
+    error TEXT,
+    detail TEXT,
+    started_at TEXT DEFAULT (datetime('now')),
+    finished_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_agent_runs_job ON agent_runs (job, started_at DESC);
+`);
+
 // Operating expenses, itemised. These join the existing fire/insurance/pest
 // trio in the OPEX group; statutory stays council/water/land tax.
 // og_total_override holds a hand-entered total when the itemised sum is not

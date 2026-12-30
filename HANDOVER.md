@@ -29,6 +29,32 @@ exports/             full JSON data exports (see "Restoring the data")
 
 ---
 
+## The analyst pipeline
+
+`discover → triage → watch → chase → you confirm`, with every run logged to
+`agent_runs` so it can be audited rather than trusted.
+
+- **Watch scope** lives in `scrapers/triage.js` (`WATCH`). All Sydney metro
+  regions, the nine asset classes with 10+ sales, $2m floor. Edit that one
+  object and the whole pipeline follows.
+- **Triage** returns watch / review / dismiss and always records why. A watched
+  listing becomes a campaign automatically; a dismissed one is kept with its
+  reason, never silently dropped.
+- **Chasing** (`scrapers/chaser.js`) looks for a result once a campaign passes
+  its close date. Backs off after 8 attempts and waits 3 days between tries.
+- **Verification** is `Unverified → Reported → Verified`. The chaser can only
+  ever set *Reported*, with the source it came from; a person confirms on the
+  Analyst page. Nothing an agent finds counts as evidence on its own.
+- Needs `SERPER_API_KEY` (free tier at serper.dev) plus `ANTHROPIC_API_KEY`.
+  Without them the jobs no-op and say so on the page.
+- Offline testing: `DISCOVER_FIXTURE` and `CHASE_FIXTURE` env vars take a JSON
+  file and skip the network entirely.
+
+**Known ceiling:** of sales with a recorded process, ~43% are auction (results
+usually public), ~38% EOI (sometimes), ~15% off-market (almost never). The
+chaser will not close the loop on off-market — the "closed, no result" queue
+exists to surface those for a phone call rather than pretend.
+
 ## ⚠ Three open problems
 
 ### 1. The office cannot reach the site — UNRESOLVED, blocking

@@ -17,18 +17,45 @@ for (const file of FILES) {
   const full = path.join(root, file);
   if (!fs.existsSync(full)) continue;
   const src = fs.readFileSync(full, 'utf8');
-  const re = /INSERT(?:\s+OR\s+\w+)?\s+INTO\s+(\w+)\s*\(([\s\S]*?)\)\s*VALUES\s*\(([\s\S]*?)\)/gi;
+  // Match the column list, then read the VALUES list by balancing parentheses:
+  // a naive non-greedy match stops at the first ')', which is wrong whenever a
+  // value is a call like date('now') and produces a false "column with no
+  // placeholder". A guard that cries wolf is worse than no guard.
+  const re = /INSERT(?:\s+OR\s+\w+)?\s+INTO\s+(\w+)\s*\(([\s\S]*?)\)\s*VALUES\s*\(/gi;
   let m;
   while ((m = re.exec(src))) {
-    const [, table, colsRaw, valsRaw] = m;
+    const [, table, colsRaw] = m;
     const line = src.slice(0, m.index).split('\n').length;
+
+    let i = re.lastIndex, depth = 1;
+    while (i < src.length && depth > 0) {
+      if (src[i] === '(') depth++;
+      else if (src[i] === ')') depth--;
+      if (depth > 0) i++;
+    }
+    const valsRaw = src.slice(re.lastIndex, i);
+
+    // Split on top-level commas only, so date('now') counts as one value.
+    const splitTop = (str) => {
+      const out = []; let cur = '', d = 0, q = null;
+      for (const ch of str) {
+        if (q) { cur += ch; if (ch === q) q = null; continue; }
+        if (ch === "'" || ch === '"') { q = ch; cur += ch; continue; }
+        if (ch === '(') d++;
+        if (ch === ')') d--;
+        if (ch === ',' && d === 0) { out.push(cur); cur = ''; continue; }
+        cur += ch;
+      }
+      if (cur.trim()) out.push(cur);
+      return out;
+    };
 
     // Statements that build their column and placeholder lists from the same
     // array cannot drift, and ${...} defeats a static count anyway.
     if (colsRaw.includes('${') || valsRaw.includes('${')) { skipped++; continue; }
 
-    const cols = colsRaw.split(',').map(s => s.trim()).filter(Boolean);
-    const vals = valsRaw.split(',').map(s => s.trim()).filter(Boolean);
+    const cols = splitTop(colsRaw).map(s => s.trim()).filter(Boolean);
+    const vals = splitTop(valsRaw).map(s => s.trim()).filter(Boolean);
     checked++;
     if (cols.length !== vals.length) {
       broken++;

@@ -2343,6 +2343,258 @@ function retireScrapedListing(listing) {
   return true;
 }
 
+// ══════════════════════════════════════════════════════════════════════════
+// THE ANALYST PIPELINE
+//   discover (daily) → triage → watch → chase the result (daily) → you confirm
+// Every run is logged to agent_runs so the pipeline can be audited, not trusted.
+// ══════════════════════════════════════════════════════════════════════════
+const { WATCH, triage, parsePriceGuide } = require('./scrapers/triage');
+const { chaseOne } = require('./scrapers/chaser');
+
+function startRun(job, trigger) {
+  const id = uuidv4();
+  db.prepare('INSERT INTO agent_runs (id, job, status, trigger) VALUES (?,?,?,?)')
+    .run(id, job, 'running', trigger);
+  return id;
+}
+function finishRun(id, status, patch = {}) {
+  db.prepare(`UPDATE agent_runs SET status=?, found=?, watched=?, queued=?, dismissed=?,
+              results_found=?, error=?, detail=?, finished_at=datetime('now') WHERE id=?`)
+    .run(status, patch.found || 0, patch.watched || 0, patch.queued || 0, patch.dismissed || 0,
+         patch.results_found || 0, patch.error || null, patch.detail || null, id);
+}
+
+// A listing already on the book, or already being watched, is not a discovery.
+function alreadyKnown(l) {
+  const probe = { address: l.address, suburb: l.suburb };
+  const key = trackDupKey(probe);
+  if (!key) return false;
+  const inTracking = db.prepare("SELECT id, address, suburb FROM tracking WHERE status != 'Converted to Sale'")
+    .all().some(t => trackDupKey(t) === key && suburbsCompatible(t, probe));
+  if (inTracking) return true;
+  return db.prepare('SELECT id, address, suburb FROM sales').all()
+    .some(s => trackDupKey(s) === key && suburbsCompatible(s, probe));
+}
+
+// Turn a watched listing straight into a campaign — this is the step that
+// removes the analyst from the loop.
+function trackDiscovery(l, triaged) {
+  const id = uuidv4();
+  db.prepare(`
+    INSERT INTO tracking (id, address, suburb, region, asset_class, process, status,
+      price_guide, net_rent, estimated_yield, wale, agent1, firm1, year, notes,
+      source_url, listing_date, verification)
+    VALUES (?,?,?,?,?,?,'Active Campaign',?,?,?,?,?,?,?,?,?,date('now'),'Unverified')
+  `).run(id, l.address, l.suburb, l.region, l.asset_class,
+    /eoi|expression/i.test(l.description || '') ? 'EOI' : 'Auction',
+    triaged.price, l.net_rent || null, null, l.wale || null,
+    l.agent || null, l.firm || null, new Date().getFullYear(),
+    [l.description, `Found automatically — ${triaged.reason}`].filter(Boolean).join(' | '),
+    l.source_url || null);
+  return id;
+}
+
+// ── Job 1: discover and triage ───────────────────────────────────────────
+async function runDiscovery(trigger) {
+  const runId = startRun('discover', trigger);
+  if (!anthropic || !process.env.SERPER_API_KEY) {
+    const error = !anthropic
+      ? 'ANTHROPIC_API_KEY not set'
+      : 'SERPER_API_KEY not set — create a free key at serper.dev and add it in Railway';
+    finishRun(runId, 'failed', { error });
+    return { ok: false, error, runId };
+  }
+  try {
+    const listings = await discoverListings();          // search + extract
+    let watched = 0, queued = 0, dismissed = 0, skipped = 0;
+    const insDisc = db.prepare(`INSERT INTO discoveries
+      (id, address, suburb, region, asset_class, price_guide, price_guide_num, description,
+       agent, firm, source, source_url, status, triage, triage_reason)
+      VALUES (?,?,?,?,?,?,?,?,?,?,'auto-search',?,?,?,?)`);
+
+    db.transaction(() => {
+      for (const l of listings) {
+        if (alreadyKnown(l)) { skipped++; continue; }
+        const t = triage(l);
+        const discId = uuidv4();
+        insDisc.run(discId, l.address || null, l.suburb || null, l.region || null,
+          l.asset_class || null, l.price_guide == null ? null : String(l.price_guide),
+          t.price, l.description || null, l.agent || null, l.firm || null,
+          l.source_url || null,
+          t.decision === 'watch' ? 'approved' : t.decision === 'review' ? 'pending' : 'dismissed',
+          t.decision, t.reason);
+        if (t.decision === 'watch') {
+          const trackId = trackDiscovery(l, t);
+          db.prepare('UPDATE discoveries SET status=?, reviewed_at=datetime(?) WHERE id=?')
+            .run('approved', 'now', discId);
+          db.prepare('UPDATE tracking SET discovery_id=? WHERE id=?').run(discId, trackId);
+          watched++;
+        } else if (t.decision === 'review') queued++;
+        else dismissed++;
+      }
+    })();
+
+    finishRun(runId, 'ok', { found: listings.length, watched, queued, dismissed,
+      detail: `${skipped} already known` });
+    console.log(`[analyst] discover ${trigger}: ${listings.length} found — ${watched} watched, ${queued} queued, ${dismissed} out of scope, ${skipped} already known`);
+    if (watched) backupDb().catch(() => {});
+    return { ok: true, found: listings.length, watched, queued, dismissed, skipped, runId };
+  } catch (e) {
+    console.error('[analyst] discover failed:', e.message);
+    finishRun(runId, 'failed', { error: e.message });
+    return { ok: false, error: e.message, runId };
+  }
+}
+
+// ── Job 2: chase results on campaigns that have closed ───────────────────
+// Only campaigns past their close date that have no result yet. Backs off as
+// attempts mount so a private off-market sale is not searched for forever.
+const CHASE_MAX_ATTEMPTS = 8;
+
+function campaignsAwaitingResult() {
+  return db.prepare(`
+    SELECT * FROM tracking
+    WHERE status IN ('Active Campaign','Under Offer')
+      AND COALESCE(verification,'Unverified') = 'Unverified'
+      AND COALESCE(TRIM(campaign_close_date),'') <> ''
+      AND date(campaign_close_date) < date('now')
+      AND COALESCE(chase_attempts,0) < ?
+      AND (last_chased_at IS NULL OR julianday('now') - julianday(last_chased_at) >= 3)
+    ORDER BY campaign_close_date DESC
+    LIMIT 15
+  `).all(CHASE_MAX_ATTEMPTS);
+}
+
+async function runChase(trigger) {
+  const runId = startRun('chase', trigger);
+  if (!anthropic || !process.env.SERPER_API_KEY) {
+    const error = !anthropic ? 'ANTHROPIC_API_KEY not set' : 'SERPER_API_KEY not set';
+    finishRun(runId, 'failed', { error });
+    return { ok: false, error, runId };
+  }
+  const due = campaignsAwaitingResult();
+  if (!due.length) {
+    finishRun(runId, 'ok', { detail: 'No campaigns past their close date are awaiting a result' });
+    return { ok: true, checked: 0, results_found: 0, runId };
+  }
+  let found = 0;
+  const hits = [];
+  for (const c of due) {
+    let r;
+    try {
+      r = await chaseOne(c, { anthropic, apiKey: process.env.SERPER_API_KEY,
+                              log: m => console.log('[analyst:chase]', m) });
+    } catch (e) {
+      console.error(`[analyst:chase] ${c.address}: ${e.message}`);
+      r = null;
+    }
+    const mark = db.prepare(`UPDATE tracking SET last_chased_at=datetime('now'),
+                             chase_attempts=COALESCE(chase_attempts,0)+1 WHERE id=?`);
+    if (r && r.sold && Number(r.price) > 0 && r.confidence !== 'low') {
+      // REPORTED, never Verified: a person confirms before this counts as evidence.
+      db.prepare(`UPDATE tracking SET sale_price=?, exchange_date=COALESCE(?,exchange_date),
+                  purchaser=COALESCE(?,purchaser), status='Exchanged - Awaiting Settlement',
+                  verification='Reported', result_source=?, result_found_at=datetime('now'),
+                  last_chased_at=datetime('now'), chase_attempts=COALESCE(chase_attempts,0)+1,
+                  updated_at=datetime('now') WHERE id=?`)
+        .run(Math.round(Number(r.price)), r.sale_date || null, r.purchaser || null,
+             [r.source_url, r.source_note].filter(Boolean).join(' — ') || 'source not stated', c.id);
+      found++;
+      hits.push({ id: c.id, address: c.address, price: Math.round(Number(r.price)), confidence: r.confidence });
+      console.log(`[analyst:chase] ${c.address}: reported sold $${Math.round(Number(r.price)).toLocaleString()} (${r.confidence}) — awaiting your confirmation`);
+    } else {
+      mark.run(c.id);
+    }
+  }
+  finishRun(runId, 'ok', { results_found: found,
+    detail: `${due.length} campaigns checked, ${found} results found` });
+  console.log(`[analyst] chase ${trigger}: ${due.length} checked, ${found} reported`);
+  if (found) backupDb().catch(() => {});
+  return { ok: true, checked: due.length, results_found: found, hits, runId };
+}
+
+// ── Endpoints ────────────────────────────────────────────────────────────
+app.post('/api/analyst/discover', requireAuth, async (req, res) => {
+  const r = await runDiscovery('manual');
+  res.status(r.ok ? 200 : 502).json(r);
+});
+app.post('/api/analyst/chase', requireAuth, async (req, res) => {
+  const r = await runChase('manual');
+  res.status(r.ok ? 200 : 502).json(r);
+});
+
+// Everything waiting on a person: results to confirm, and campaigns that closed
+// with nothing found — the ones that need a phone call.
+app.get('/api/analyst/inbox', requireAuth, (req, res) => {
+  const toConfirm = db.prepare(`SELECT * FROM tracking WHERE verification='Reported'
+                                ORDER BY result_found_at DESC`).all();
+  const toReview  = db.prepare(`SELECT * FROM discoveries WHERE triage='review' AND status='pending'
+                                ORDER BY scraped_at DESC LIMIT 50`).all();
+  const noResult  = db.prepare(`
+    SELECT *, CAST(julianday('now') - julianday(campaign_close_date) AS INTEGER) AS days_since_close
+    FROM tracking
+    WHERE status IN ('Active Campaign','Under Offer')
+      AND COALESCE(verification,'Unverified')='Unverified'
+      AND COALESCE(TRIM(campaign_close_date),'') <> ''
+      AND date(campaign_close_date) < date('now')
+      AND COALESCE(chase_attempts,0) > 0
+    ORDER BY campaign_close_date ASC`).all();
+  const runs = db.prepare('SELECT * FROM agent_runs ORDER BY started_at DESC LIMIT 12').all();
+  const verifiedCount =
+    db.prepare("SELECT COUNT(*) c FROM sales WHERE verification='Verified'").get().c +
+    db.prepare("SELECT COUNT(*) c FROM tracking WHERE verification='Verified'").get().c;
+  res.json({ toConfirm, toReview, noResult, runs, verifiedCount,
+             serperConfigured: !!process.env.SERPER_API_KEY, watchScope: WATCH });
+});
+
+// Confirm a reported result. This is the step that makes a figure evidence.
+app.post('/api/analyst/confirm/:id', requireAuth, (req, res) => {
+  const t = db.prepare('SELECT * FROM tracking WHERE id=?').get(req.params.id);
+  if (!t) return res.status(404).json({ error: 'Not found' });
+  const { price, exchange_date, purchaser } = req.body || {};
+  db.prepare(`UPDATE tracking SET verification='Verified', verified_at=datetime('now'),
+              sale_price=COALESCE(?,sale_price), exchange_date=COALESCE(?,exchange_date),
+              purchaser=COALESCE(?,purchaser), updated_at=datetime('now') WHERE id=?`)
+    .run(price ?? null, exchange_date || null, purchaser || null, req.params.id);
+  backupDb().catch(() => {});
+  res.json(db.prepare('SELECT * FROM tracking WHERE id=?').get(req.params.id));
+});
+
+// Reject a reported result — it was wrong, or it was not this property.
+app.post('/api/analyst/reject/:id', requireAuth, (req, res) => {
+  db.prepare(`UPDATE tracking SET verification='Unverified', sale_price=NULL,
+              result_source=NULL, result_found_at=NULL, status='Active Campaign',
+              chase_attempts=? , updated_at=datetime('now') WHERE id=?`)
+    .run(CHASE_MAX_ATTEMPTS, req.params.id);   // stop chasing this one
+  res.json({ ok: true });
+});
+
+// ── Schedules ────────────────────────────────────────────────────────────
+// Derived from the last successful run in the DB, not an in-process timer, so
+// Railway's restarts do not reset the clock.
+const DAY_MS = 24 * 60 * 60 * 1000;
+function lastGoodRun(job) {
+  const r = db.prepare("SELECT started_at FROM agent_runs WHERE job=? AND status='ok' ORDER BY started_at DESC LIMIT 1").get(job);
+  const t = r ? new Date(String(r.started_at).replace(' ', 'T') + 'Z').getTime() : NaN;
+  return Number.isFinite(t) ? t : null;
+}
+async function analystTick() {
+  if (!process.env.SERPER_API_KEY || !anthropic) return;   // nothing to run on
+  for (const [job, fn] of [['discover', runDiscovery], ['chase', runChase]]) {
+    const last = lastGoodRun(job);
+    if (last && Date.now() - last < DAY_MS) continue;
+    const failed = db.prepare("SELECT started_at FROM agent_runs WHERE job=? AND status='failed' ORDER BY started_at DESC LIMIT 1").get(job);
+    const failedAt = failed ? new Date(String(failed.started_at).replace(' ', 'T') + 'Z').getTime() : NaN;
+    if (Number.isFinite(failedAt) && Date.now() - failedAt < 6 * 60 * 60 * 1000) continue;  // back off
+    try { await fn(last ? 'daily' : 'first-run'); }
+    catch (e) { console.error(`[analyst] ${job} tick error:`, e.message); }
+  }
+}
+const analystTickSafe = () => { analystTick().catch(e => console.error('[analyst] tick failed:', e.message)); };
+setTimeout(analystTickSafe, 4 * 60 * 1000);
+setInterval(analystTickSafe, 6 * 60 * 60 * 1000);
+
+
 // ── New Listings Search (Serper.dev + Claude) ────────────────────────────────
 
 const NSW_SEARCH_QUERIES = [
@@ -2351,6 +2603,28 @@ const NSW_SEARCH_QUERIES = [
   'NSW childcare "service station" industrial retail investment for sale EOI tender 2026',
   '"New South Wales" commercial investment for sale Colliers OR "Knight Frank" OR "Ray White Commercial" EOI 2026',
 ];
+
+const LISTING_EXTRACT_PROMPT = `You are a commercial real estate analyst. Extract NSW commercial investment property listings from these Google search results.
+
+INCLUDE: Genuine NSW commercial properties currently FOR SALE (investment grade: offices, industrial, childcare, service stations, medical, retail investments, pubs, development sites etc.)
+EXCLUDE: Residential properties, non-NSW properties, leasing/for-lease, already-sold listings, news/articles, property management, research reports, "wanted to buy" ads
+
+Return ONLY a JSON array (no markdown fences, no commentary):
+[{
+  "address": "full street address or best available",
+  "suburb": "suburb name",
+  "region": "one of: CBD/City | Eastern Suburbs | Inner West | North Shore | Northern Beaches | Western Sydney | Hills District | Southern Sydney | South West Sydney | Macarthur | Regional NSW",
+  "asset_class": "one of: Childcare | Commercial Office | Industrial | Retail | Strata Retail | Strata Office | Medical/Healthcare | Development Site | Fast Food/QSR | Service Station | Pub/Hotel | Apartment Blocks | Shop Top | Cinema | Commercial",
+  "price_guide": null or the guide exactly as written, e.g. "$4.5m" or "Contact agent",
+  "net_rent": null or integer annual dollars,
+  "wale": null or number years,
+  "agent": "agent name or null",
+  "firm": "agency name or null",
+  "source_url": "exact URL from the result",
+  "description": "1-2 sentences: what it is, key metrics, sale process"
+}]
+
+If no genuine for-sale listings found, return [].`;
 
 async function runSerperSearch(query) {
   const r = await fetch('https://google.serper.dev/search', {
@@ -2362,100 +2636,57 @@ async function runSerperSearch(query) {
   return r.json();
 }
 
-app.post('/api/listings/search', requireAuth, async (req, res) => {
-  if (!anthropic) return res.status(503).json({ error: 'ANTHROPIC_API_KEY not set in Railway.' });
-  if (!process.env.SERPER_API_KEY) return res.status(503).json({
-    error: 'SERPER_API_KEY not set. Go to serper.dev, create a free account (2,500 searches/month free), copy your API key, then add SERPER_API_KEY to your Railway variables.'
-  });
-
-  try {
-    const organic = [];
-    for (const q of NSW_SEARCH_QUERIES) {
-      try {
-        const data = await runSerperSearch(q);
-        if (data.organic) organic.push(...data.organic);
-      } catch (e) { console.error('[search] query failed:', e.message); }
-    }
-
-    const seen = new Set();
-    const unique = organic.filter(r => r.link && !seen.has(r.link) && seen.add(r.link));
-    if (!unique.length) return res.json({ searched: 0, found: 0, added: 0, listings: [] });
-
-    const resultsText = unique.slice(0, 40).map((r, i) =>
-      `[${i + 1}] URL: ${r.link}\nTitle: ${r.title}\nSnippet: ${r.snippet || ''}`
-    ).join('\n\n');
-
-    const msg = await anthropic.messages.create({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 4000,
-      messages: [{
-        role: 'user',
-        content: `You are a commercial real estate analyst. Extract NSW commercial investment property listings from these Google search results.
-
-INCLUDE: Genuine NSW commercial properties currently FOR SALE (investment grade: offices, industrial, childcare, service stations, medical, retail investments, pubs, development sites etc.)
-EXCLUDE: Residential properties, non-NSW properties, leasing/for-lease, already-sold listings, news/articles, property management, research reports, "wanted to buy" ads
-
-Return ONLY a JSON array (no markdown fences, no commentary):
-[{
-  "address": "full street address or best available",
-  "suburb": "suburb name",
-  "region": "one of: CBD/City | Eastern Suburbs | Inner West | North Shore | Northern Beaches | Western Sydney | Hills District | Southern Sydney | South West Sydney | Regional NSW",
-  "asset_class": "one of: Childcare | Commercial Office | Industrial | Retail | Strata Retail | Strata Office | Medical/Healthcare | Development Site | Fast Food/QSR | Service Station | Pub/Hotel | Commercial",
-  "price_guide": null or integer dollars,
-  "net_rent": null or integer annual dollars,
-  "wale": null or number years,
-  "agent": "agent name or null",
-  "firm": "agency name or null",
-  "source_url": "exact URL from the result",
-  "description": "1-2 sentences: what it is, key metrics, sale process"
-}]
-
-If no genuine for-sale listings found, return [].
-
-Search results:
-${resultsText}`
-      }]
-    });
-
-    const text = (msg.content[0]?.text || '').trim();
-    const match = text.match(/\[[\s\S]*\]/);
-    if (!match) return res.json({ searched: unique.length, found: 0, added: 0, listings: [] });
-
-    let listings = [];
-    try { listings = JSON.parse(match[0]); } catch (e) { /* ignore */ }
-    if (!Array.isArray(listings)) listings = [];
-
-    const existingUrls = new Set([
-      ...db.prepare('SELECT source_url FROM discoveries WHERE source_url IS NOT NULL').all().map(r => r.source_url),
-      ...db.prepare('SELECT source_url FROM tracking WHERE source_url IS NOT NULL').all().map(r => r.source_url),
-      ...db.prepare('SELECT source_url FROM sales WHERE source_url IS NOT NULL').all().map(r => r.source_url),
-    ]);
-
-    const ins = db.prepare(`INSERT INTO discoveries
-      (id, address, suburb, region, asset_class, price_guide, description, agent, firm, source_url, status)
-      VALUES (?,?,?,?,?,?,?,?,?,?,'pending')`);
-
-    let added = 0;
-    const newListings = [];
-    db.transaction(() => {
-      for (const l of listings) {
-        if (!l.source_url || existingUrls.has(l.source_url)) continue;
-        if (!l.address && !l.suburb) continue;
-        const id = uuidv4();
-        ins.run(id, l.address || null, l.suburb || null, l.region || null, l.asset_class || null,
-          l.price_guide ? String(l.price_guide) : null,
-          l.description || null, l.agent || null, l.firm || null, l.source_url);
-        newListings.push({ id, ...l, status: 'pending' });
-        added++;
-      }
-    })();
-
-    console.log(`[listings-search] ${unique.length} results → ${listings.length} listings → ${added} new`);
-    res.json({ searched: unique.length, found: listings.length, added, listings: newListings });
-  } catch (e) {
-    console.error('[listings-search]', e.message);
-    res.status(500).json({ error: e.message });
+// Search the public web for NSW listings and have Claude read them into
+// structured records. Used by the scheduled discovery job and by the button.
+// Returns listings only — triage and storage are the caller's business.
+async function discoverListings({ log = () => {} } = {}) {
+  if (process.env.DISCOVER_FIXTURE) {
+    const fx = JSON.parse(require('fs').readFileSync(process.env.DISCOVER_FIXTURE, 'utf8'));
+    log(`using fixture (${fx.length} listings)`);
+    return fx;
   }
+  const organic = [];
+  for (const q of NSW_SEARCH_QUERIES) {
+    try {
+      const data = await runSerperSearch(q);
+      if (data.organic) organic.push(...data.organic);
+    } catch (e) { log(`query failed: ${e.message}`); }
+  }
+  const seen = new Set();
+  const unique = organic.filter(r => r.link && !seen.has(r.link) && seen.add(r.link));
+  if (!unique.length) return [];
+
+  const resultsText = unique.slice(0, 40)
+    .map((r, i) => `[${i + 1}] URL: ${r.link}\nTitle: ${r.title}\nSnippet: ${r.snippet || ''}`)
+    .join('\n\n');
+
+  const msg = await anthropic.messages.create({
+    model: 'claude-sonnet-4-6',
+    max_tokens: 4000,
+    messages: [{ role: 'user', content: `${LISTING_EXTRACT_PROMPT}\n\nSearch results:\n${resultsText}` }],
+  });
+  const text = (msg.content[0]?.text || '').trim();
+  const match = text.match(/\[[\s\S]*\]/);
+  if (!match) return [];
+  let listings = [];
+  try { listings = JSON.parse(match[0]); } catch (e) { /* malformed — treat as none */ }
+  if (!Array.isArray(listings)) listings = [];
+
+  // A URL already on the book is not a discovery.
+  const knownUrls = new Set([
+    ...db.prepare('SELECT source_url FROM discoveries WHERE source_url IS NOT NULL').all().map(r => r.source_url),
+    ...db.prepare('SELECT source_url FROM tracking WHERE source_url IS NOT NULL').all().map(r => r.source_url),
+    ...db.prepare('SELECT source_url FROM sales WHERE source_url IS NOT NULL').all().map(r => r.source_url),
+  ]);
+  const out = listings.filter(l => l.source_url && !knownUrls.has(l.source_url) && (l.address || l.suburb));
+  log(`${unique.length} results -> ${listings.length} listings -> ${out.length} new`);
+  return out;
+}
+
+// The old manual button now runs the same pipeline, so there is one path.
+app.post('/api/listings/search', requireAuth, async (req, res) => {
+  const r = await runDiscovery('manual');
+  res.status(r.ok ? 200 : 502).json(r);
 });
 
 app.get('/api/listings/pending-count', requireAuth, (req, res) => {
@@ -2473,7 +2704,10 @@ app.post('/api/listings/:id/track', requireAuth, (req, res) => {
   db.prepare(`INSERT INTO tracking (id, address, suburb, region, asset_class, status, price_guide, agent1, firm1, year, notes, source_url, discovery_id)
     VALUES (?,?,?,?,?,'Active Campaign',?,?,?,?,?,?,?)`)
     .run(trackId, disc.address, disc.suburb, disc.region, disc.asset_class,
-      disc.price_guide ? parseFloat(disc.price_guide) : null,
+      // price_guide is stored as written ("$6.5m", "Contact agent"); triage
+      // already parsed it to a number, so prefer that over parseFloat, which
+      // reads "$6.5m" as nothing and "6.5" as six dollars fifty.
+      disc.price_guide_num || parsePriceGuide(disc.price_guide),
       disc.agent, disc.firm, new Date().getFullYear(),
       disc.description, disc.source_url, disc.id);
   db.prepare("UPDATE discoveries SET status='approved', reviewed_at=datetime('now') WHERE id=?").run(disc.id);
